@@ -1,0 +1,8 @@
+{
+  "contoso.virtual-machine": {
+    "specificPlanIdsLimitation": [
+      "small",
+      "medium"
+    ]
+  }
+}

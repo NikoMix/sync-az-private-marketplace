@@ -1,0 +1,8 @@
+{
+  "offerId": "contoso.virtual-machine",
+  "specificPlanIdsLimitation": [
+    "small",
+    "medium",
+    "large"
+  ]
+}

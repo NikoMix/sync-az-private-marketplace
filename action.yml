@@ -1,0 +1,60 @@
+name: Sync Azure Private Marketplace
+description: Sync Azure Private Marketplace offers from repository JSON files.
+author: Niko
+branding:
+  icon: refresh-cw
+  color: blue
+
+inputs:
+  offers-root:
+    description: Path to the root folder containing one JSON file per offer.
+    required: false
+    default: offers
+  private-store-id:
+    description: Private Store ID. If omitted and exactly one store is visible, it is auto-detected.
+    required: false
+  remove-missing:
+    description: Remove offers in Azure that are not defined in the repository.
+    required: false
+    default: "false"
+  overrides-file:
+    description: Optional path to a JSON file with offer overrides keyed by offerId.
+    required: false
+  overrides-json:
+    description: Optional inline JSON object with offer overrides keyed by offerId.
+    required: false
+  fail-on-warning:
+    description: Fail the action if warnings are emitted.
+    required: false
+    default: "false"
+  dry-run:
+    description: If true, prints planned changes without applying them.
+    required: false
+    default: "false"
+
+outputs:
+  synced-count:
+    description: Number of offers created or updated.
+    value: ${{ steps.sync.outputs.synced_count }}
+  removed-count:
+    description: Number of offers removed.
+    value: ${{ steps.sync.outputs.removed_count }}
+  warning-count:
+    description: Number of warnings emitted.
+    value: ${{ steps.sync.outputs.warning_count }}
+
+runs:
+  using: composite
+  steps:
+    - id: sync
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        & "${{ github.action_path }}/scripts/sync-private-marketplace.ps1" `
+          -OffersRoot "${{ inputs.offers-root }}" `
+          -PrivateStoreId "${{ inputs.private-store-id }}" `
+          -RemoveMissing "${{ inputs.remove-missing }}" `
+          -OverridesFile "${{ inputs.overrides-file }}" `
+          -OverridesJson "${{ inputs.overrides-json }}" `
+          -FailOnWarning "${{ inputs.fail-on-warning }}" `
+          -DryRun "${{ inputs.dry-run }}"

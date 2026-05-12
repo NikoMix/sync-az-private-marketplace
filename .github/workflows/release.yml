@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: "Optional explicit version (examples: 1.4.2 or v1.4.2)"
+        required: false
+        type: string
+      bump:
+        description: Bump type when version_override is empty
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      prerelease:
+        description: Mark GitHub release as prerelease
+        required: true
+        default: false
+        type: boolean
+      dry_run:
+        description: Compute version only, do not create tags/release
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          VERSION_OVERRIDE: ${{ inputs.version_override }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+
+          git fetch --tags --force
+
+          latest_tag="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
+          if [[ -z "${latest_tag}" ]]; then
+            latest_tag="v0.0.0"
+          fi
+
+          latest_version="${latest_tag#v}"
+
+          if [[ -n "${VERSION_OVERRIDE}" ]]; then
+            requested="${VERSION_OVERRIDE#v}"
+            if [[ ! "${requested}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Invalid version_override '${VERSION_OVERRIDE}'. Expected x.y.z or vx.y.z." >&2
+              exit 1
+            fi
+            next_version="${requested}"
+          else
+            IFS='.' read -r major minor patch <<< "${latest_version}"
+            case "${BUMP}" in
+              major)
+                major=$((major + 1))
+                minor=0
+                patch=0
+                ;;
+              minor)
+                minor=$((minor + 1))
+                patch=0
+                ;;
+              patch)
+                patch=$((patch + 1))
+                ;;
+              *)
+                echo "Unsupported bump type '${BUMP}'." >&2
+                exit 1
+                ;;
+            esac
+            next_version="${major}.${minor}.${patch}"
+          fi
+
+          next_tag="v${next_version}"
+          major_tag="v${next_version%%.*}"
+
+          if git rev-parse -q --verify "refs/tags/${next_tag}" >/dev/null; then
+            echo "Tag ${next_tag} already exists." >&2
+            exit 1
+          fi
+
+          echo "latest_tag=${latest_tag}" >> "$GITHUB_OUTPUT"
+          echo "next_version=${next_version}" >> "$GITHUB_OUTPUT"
+          echo "next_tag=${next_tag}" >> "$GITHUB_OUTPUT"
+          echo "major_tag=${major_tag}" >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release version: ${next_tag} (latest: ${latest_tag})"
+
+      - name: Show dry run result
+        if: ${{ inputs.dry_run }}
+        run: |
+          echo "Dry run enabled."
+          echo "Would create tag: ${{ steps.version.outputs.next_tag }}"
+          echo "Would move major tag: ${{ steps.version.outputs.major_tag }}"
+
+      - name: Create and push tags
+        if: ${{ !inputs.dry_run }}
+        env:
+          NEXT_TAG: ${{ steps.version.outputs.next_tag }}
+          MAJOR_TAG: ${{ steps.version.outputs.major_tag }}
+        run: |
+          set -euo pipefail
+
+          git tag -a "${NEXT_TAG}" -m "Release ${NEXT_TAG}"
+          git tag -fa "${MAJOR_TAG}" -m "Update ${MAJOR_TAG} to ${NEXT_TAG}"
+
+          git push origin "refs/tags/${NEXT_TAG}"
+          git push origin "refs/tags/${MAJOR_TAG}" --force
+
+      - name: Create GitHub release
+        if: ${{ !inputs.dry_run }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.next_tag }}
+          name: ${{ steps.version.outputs.next_tag }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease }}
