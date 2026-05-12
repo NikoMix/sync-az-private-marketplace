@@ -1,0 +1,1 @@
+# sync-az-private-marketplace
